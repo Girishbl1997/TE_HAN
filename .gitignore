@@ -14,6 +14,7 @@ venv/
 logs/
 
 #models/
+Val/
 data/
 nohup.out
 *.sif
@@ -36,4 +37,3 @@ nohup.out
 #It is not vendored in this repo and is not pip-installable normally — it must be
 #installed as an editable package (pip install -e )
 tud_rl/
-val/

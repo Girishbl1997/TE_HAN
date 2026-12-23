@@ -1,33 +1,19 @@
-# TE_AN — Transformer-Enhanced Hierarchical DRL for Autonomous Navigation
-### Phase 2 — Path-Following (PF) Controller: LSTM-TD3 Baseline
+# Transformer-Enhanced Hierarchical Deep Reinforcement Learning for Autonomous Navigation
 
-This repository contains the  Level-2 path-following
-controller baseline for a study on transformer-enhanced deep RL autonomous driving.
-The controller is trained end-to-end in CARLA 0.9.15 (Town10HD_Opt) and follows the
-map centerline; it is the control group against which later planner/architecture
-variants are compared.
+**Master's Thesis** — Technische Universität Dresden  
+**Author:** Girish Bangalore Lakshminarayana  
+**Reviewers:** Prof. Dr. rer. pol. Ostap Okhrin, Dr. rer. nat. Martin Treiber | **Supervisor:** M.Sc. Ankit Anil Chaudhari
 
-> Scope: This is a single Level-2 lane-following controller, not a 2-level
-> hierarchy. The "plan" it follows is the CARLA centerline (`get_waypoint(project_to_road=True)`).
-> The Local Path Planner (LPP) and transformer backbone are future phases.
+---
 
-## Method
-- Algorithm: TD3 (twin critics, delayed policy, target-policy smoothing).
-- Backbone: recurrent — split-branch causal twin critics with LSTM memory (`hidden=256`).
-- Perception: single 3×120×288 RGB frame → CNN feature extractor, fused with a
-  7-dim kinematic vector. No frame-stacking; temporal reasoning is delegated to the LSTM.
-- Action: 2-D continuous `[steer, throttle/brake]` with in-env EMA smoothing.
-- Reward: lane-centering × heading-alignment × speed shaping + potential-based
-  progress − steering-comfort penalty.
-- Sim: synchronous 20 Hz (`fixed_delta=0.05`), Buildings/Particles unloaded for VRAM.
+## Abstract
 
-## Ablation roadmap (3 independent from-scratch runs, TD3 arm fixed)
-| Arm | Backbone | Planner | 
+Autonomous navigation requires learned driving policies to generate smooth, high-frequency control whilst simultaneously handling events that unfold over longer horizons, such as stopping at traffic lights. This thesis works with a Hierarchical Reinforcement Learning (HRL) approach to decoupling these roles in route-free, simulated lane following with traffic-light awareness within the CARLA simulator (`Town10HD_Opt`), an open-source simulation platform for autonomous driving research.
 
-| 1. PF-LSTM-TD3 (this repo) | LSTM | none (centerline) |
-| 2. LPP+PF-LSTM-TD3 | LSTM | Dual-Transformer |
-| 3. LPP+PF-GTrXL-TD3 | GTrXL | Dual-Transformer | 
+Primarily, it pairs a pretrained frozen recurrent Twin Delayed Deep Deterministic Policy Gradient (TD3) controller (L2), operating at 20 Hz on camera and numerical inputs, with a learned TD3 planner (L1) operating at 4 Hz. Without destination or route guidance, L1 modulates L2 exclusively through two scalar signals that modify L2's numerical inputs: a lateral reference offset and a stop request. We evaluate three agents across five random seeds, with 20 evaluation episodes each: the controller alone (A), the controller paired with a multilayer perceptron (MLP) planner using the latest observation (B), and the controller paired with a Transformer planner operating over a window of 16 observations (C).
 
-The algorithm is fixed to TD3 across all arms → architecture is the sole manipulated variable.
+Experimental results demonstrate a distinct behavioral trade-off rather than a net performance improvement. Both planners substantially reduced red-light termination rates from 0.61 (A) to 0.20 (B and C). However, as expected, they increased fatal lane marking termination rates from 0.03 (A) to 0.59 (B) and 0.73 (C), lowering overall episode success rates from 0.33 (A) to 0.11 (B) and 0.02 (C). Furthermore, the Transformer planner did not outperform the MLP planner in the current setup, but initial findings exhibit improvements on a self-attention basis. Transformer attention weights are examined descriptively across two selected windows without claiming causal explanations of planner actions.
 
+This thesis contributes a transparent empirical characterization of hierarchical control separation and low-dimensional scalar interface constraints in CARLA. Although bounded by evaluation on a single map, five seeds, and a comparison between configurations B and C that jointly vary both network architecture and temporal access, the findings isolate critical failure modes in frozen-controller modulation and lay the groundwork for controlled architectural ablations and more reliable hierarchical autonomous driving systems.
 
+**Keywords:** Hierarchical Reinforcement Learning, recurrent TD3, Transformer, CARLA, traffic-light compliance.
