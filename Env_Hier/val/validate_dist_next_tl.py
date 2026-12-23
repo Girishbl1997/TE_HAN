@@ -9,7 +9,7 @@ from tud_rl.common.configparser import ConfigFile
 from custom_modules.config_proxy import AgentConfigFacade
 from custom_modules.env_lstm_td3 import CarEnv, SECONDS_PER_EPISODE
 from custom_modules.agent_lstm_td3_dict import LSTMTD3DictAgent
-from train_manager_lstm_td3 import kill_carla
+from scripts.Env_Hier.manager import kill_carla
 
 EVAL_SEED = 12345
 L2_SEED   = 1                 # any frozen L2 — we test the ENV signal, not a planner

@@ -15,7 +15,7 @@ class L1_MLP_Actor(nn.Module):
         nn.init.uniform_(self.net[-1].weight, -3e-3, 3e-3)
         nn.init.zeros_(self.net[-1].bias)
 
-    def forward(self, obs):
+    def forward(self, obs, mask=None):
         if obs.dim() == 3:
             obs = obs[:, -1, :]
         return torch.tanh(self.net(obs))
@@ -35,12 +35,86 @@ class L1_MLP_TwinCritic(nn.Module):
             obs = obs[:, -1, :]
         return torch.cat([obs, a], dim=-1)
     
-    def forward(self, obs, a):
+    def forward(self, obs, a, mask=None):
         x = self._x(obs, a)
         return self.q1(x), self.q2(x)
 
-    def Q1(self, obs, a):
+    def Q1(self, obs, a, mask=None):
         return self.q1(self._x(obs, a))
+
+# Agent C
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, max_len=16):
+        super().__init__()
+        pe = torch.zeros(max_len, d_model)
+        pos = torch.arange(max_len).unsqueeze(1).float()
+        div = torch.exp(torch.arange(0, d_model, 2).float()*(-math.log(10000.0)/d_model))
+        pe[:, 0::2], pe[:, 1::2] = torch.sin(pos*div), torch.cos(pos*div)
+        self.register_buffer("pe", pe.unsqueeze(0))
+
+    def forward(self, x):
+        return x + self.pe[:, :x.size(1)]
+
+class _L1_TF_Encoder(nn.Module):
+    def __init__(self, obs_dim, d_model=128, nhead=4, layers=2, dim_ff=256, SL=16):
+        super().__init__()
+        self.in_proj = nn.Linear(obs_dim, d_model)
+        self.pos = PositionalEncoding(d_model, max_len=SL)
+        enc = nn.TransformerEncoderLayer(d_model, nhead, dim_ff,
+                                          dropout=0.0, batch_first=True, norm_first=True)
+        self.encoder = nn.TransformerEncoder(enc, layers)
+
+    def forward(self, obs, mask=None):
+        h = self.pos(self.in_proj(obs))
+        return self.encoder(h, src_key_padding_mask=mask)[:, -1, :] 
+
+class L1_TF_Actor(nn.Module):
+    def __init__(self, obs_dim, action_dim, SL=16, d_model=128):
+        super().__init__()
+        self.body = _L1_TF_Encoder(obs_dim, d_model=d_model, SL=SL)
+        self.head = nn.Sequential(nn.Linear(d_model,128),
+                                  nn.LayerNorm(128),
+                                  nn.ReLU(),
+                                  nn.Linear(128,action_dim))
+        nn.init.uniform_(self.head[-1].weight, -3e-3, 3e-3)
+        nn.init.zeros_(self.head[-1].bias)
+
+    def forward(self, obs, mask=None):
+        if obs.dim() == 2: 
+            obs = obs.unsqueeze(1)
+        return torch.tanh(self.head(self.body(obs, mask)))
+
+    @torch.no_grad()
+    def attn_over_window(tf_actor, window_1x16x11):
+        b = tf_actor.body
+        x = b.pos(b.in_proj(window_1x16x11))
+        maps = []
+
+        for layer in b.encoder.layers:
+            xn = layer.norm1(x)
+            _, w = layer.self_attn(xn, xn, xn, need_weights=True, average_attn_weights=False)
+            maps.append(w) 
+            x = layer(x)
+        return maps 
+
+class L1_TF_TwinCritic(nn.Module):
+    def __init__(self, obs_dim, action_dim, SL=16, d_model=128):
+        super().__init__()
+        self.b1 = _L1_TF_Encoder(obs_dim, d_model=d_model, SL=SL)
+        self.b2 = _L1_TF_Encoder(obs_dim, d_model=d_model, SL=SL)
+        mk = lambda: nn.Sequential(nn.Linear(d_model + action_dim, 128),
+                                   nn.LayerNorm(128),
+                                   nn.ReLU(),
+                                   nn.Linear(128, 1))
+        self.q1_head, self.q2_head = mk(), mk()
+
+    def forward(self, obs, a, mask=None):
+        return (self.q1_head(torch.cat([self.b1(obs, mask), a], -1)),
+                self.q2_head(torch.cat([self.b2(obs, mask), a], -1)))
+
+    def Q1(self, obs, a, mask=None):
+        return self.q1_head(torch.cat([self.b1(obs, mask), a],-1))
+
 
 class L1TD3Agent:
 
@@ -61,6 +135,11 @@ class L1TD3Agent:
             self.actor = L1_MLP_Actor(obs_dim, action_dim).to(self.device)
             self.critic = L1_MLP_TwinCritic(obs_dim, action_dim).to(self.device)
 
+        elif backbone == "transformer":
+            self.actor = L1_TF_Actor(obs_dim, action_dim, SL=self.L).to(self.device)
+            self.critic = L1_TF_TwinCritic(obs_dim, action_dim, SL=self.L).to(self.device)
+        else:
+            raise ValueError(f"Unknown L1 backbone '{backbone}'(expected 'mlp' or 'transformer')")
         self.target_actor = copy.deepcopy(self.actor)
         self.target_critic = copy.deepcopy(self.critic)
 
@@ -83,23 +162,25 @@ class L1TD3Agent:
         return a
 
     def _sample(self, buf):
-        return buf.sample(self.batch_size) if self.backbone == "mlp" \
-            else buf.sample_windows(self.batch_size, self.L)
+        if self.backbone == "mlp":
+            s, a, r, s2, d = buf.sample(self.batch_size)
+            return s, a, r, s2, d, None
+        return buf.sample_windows(self.batch_size, self.L) # inclusive pad
 
     def train(self, buffer):
         self.grad_steps += 1
-        s, a, r, s2, d = self._sample(buffer)
+        s, a, r, s2, d, pad = self._sample(buffer)
 
     # Critic
         self.critic_optimizer.zero_grad()
         with torch.no_grad():
-            a2 = self.target_actor(s2)
+            a2 = self.target_actor(s2, pad)
             n = torch.clamp(torch.randn_like(a2)*self.tgt_noise, -self.tgt_noise_clip, self.tgt_noise_clip)
             a2 = torch.clamp(a2 + n, -1.0, 1.0)
-            q1t, q2t = self.target_critic(s2, a2)
+            q1t, q2t = self.target_critic(s2, a2, pad)
             y = r + self.gamma*(1.0 - d)*torch.min(q1t, q2t)
 
-        q1, q2 = self.critic(s, a)
+        q1, q2 = self.critic(s, a, pad)
         (((q1 - y)**2).mean() + ((q2 - y)**2).mean()).backward()
         nn.utils.clip_grad_norm_(self.critic.parameters(), 1.0)
         self.critic_optimizer.step()
@@ -110,8 +191,8 @@ class L1TD3Agent:
                 for p in self.critic.parameters():
                     p.requires_grad = False
                 self.actor_optimizer.zero_grad()
-                a_pi = self.actor(s)
-                (-self.critic.Q1(s, a_pi).mean() + 1e-3*(a_pi**2).mean()).backward()
+                a_pi = self.actor(s, pad)
+                (-self.critic.Q1(s, a_pi, pad).mean() + 1e-3*(a_pi**2).mean()).backward()
                 nn.utils.clip_grad_norm_(self.actor.parameters(), 1.0)
                 self.actor_optimizer.step()
 
@@ -145,3 +226,4 @@ class L1TD3Agent:
         self.critic_optimizer.load_state_dict(ck["critic_optimizer"])
         self.grad_steps = ck["grad_steps"]
         self.pol_upd_cnt = ck["pol_upd_cnt"]
+

@@ -1,8 +1,8 @@
-import os, sys
+import os
+import sys
 import random
 
 os.environ.setdefault("SHOW_PREVIEW", "1")          
-os.environ.setdefault("CARLA_WEATHER", "ClearNoon") 
 
 import numpy as np
 import torch as th
@@ -11,7 +11,7 @@ from tud_rl.common.configparser import ConfigFile
 from custom_modules.config_proxy import AgentConfigFacade
 from custom_modules.env_lstm_td3 import CarEnv, SECONDS_PER_EPISODE
 from custom_modules.agent_lstm_td3_dict import LSTMTD3DictAgent
-from custom_modules.evaluate import evaluate_policy
+from custom_modules.evaluate_hier import evaluate_policy
 
 
 def main():
@@ -32,7 +32,7 @@ def main():
     env      = CarEnv(seed=SEED)
     c_proxy  = AgentConfigFacade(c, env)
     agent    = LSTMTD3DictAgent(c_proxy, "LSTMTD3DictAgent")
-
+    
     # load weights 
     ckpt = th.load(Best_model, map_location=agent.device)
     agent.actor.load_state_dict(ckpt["actor"])

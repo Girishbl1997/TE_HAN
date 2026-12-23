@@ -39,11 +39,12 @@ class L1ReplayBuffer:
         i = self._idx(b)
         offs = torch.arange(L, device=self.device)
         gather = (i[:, None] - (L - 1) + offs[None, :]) % self.capacity 
-        same_ep = (self.ep_id[gather] == self.ep_id[i][:, None]).unsqueeze(-1)
-
-        obs_win = self.obs[gather] * same_ep 
-        next_win = self.next[gather] * same_ep 
-        return obs_win, self.act[i], self.rew[i], next_win, self.done[i]
+        same_ep = (self.ep_id[gather] == self.ep_id[i][:, None])
+        m = same_ep.unsqueeze(-1)
+        obs_win = self.obs[gather] * m
+        next_win = self.next[gather] * m 
+        pad = ~same_ep
+        return obs_win, self.act[i], self.rew[i], next_win, self.done[i], pad
 
     def save(self, path):
         torch.save({"obs": self.obs, "next": self.next, "act": self.act, "rew": self.rew,
