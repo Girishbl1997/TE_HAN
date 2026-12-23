@@ -21,9 +21,9 @@ do
     PORT=$((2000 + $i * $SLURM_ARRAY_TASK_ID * 10))
     SEED=$((i * $SLURM_ARRAY_TASK_ID))
     export SHOW_PREVIEW=0
-    export PROJECT_ROOT=/data/cat/ws/giba824c-TE_AN/Env_MLP
+    export PROJECT_ROOT=/data/cat/ws/giba824c-TE_AN/Env_Hier
 
-    nohup apptainer exec --nv /data/cat/ws/giba824c-TE_AN/Env_MLP/carla_0.9.15.sif /home/carla/CarlaUE4.sh \
+    nohup apptainer exec --nv /data/cat/ws/giba824c-TE_AN/Env_Hier/carla_0.9.15.sif /home/carla/CarlaUE4.sh \
     -RenderOffScreen -nosound -carla-rpc-port=$PORT > logs/runs/carla_run_${current_time}_$SEED.log 2>&1 &
 
     sleep 60

@@ -13,7 +13,10 @@ def run_hier_episode(env, L2, L1, buffer, L1_reward, k=5, SL=16,
     obs, _ = env.reset()
     L1_reward.reset()
     h_a, prev_a = _L2_reset_state(L2)
-    win = deque([env.get_L1_features() for _ in range(SL)], maxlen=SL)
+
+    win = deque([env.get_L1_features() for _ in range(SL)], maxlen=SL)  #(0.8s@20Hz)
+    dwin = deque([win[-1] for _ in range(SL)], maxlen=SL)               #(4Hz)
+
     env.set_plan(0.0, 0.0)
 
     steps, ep_r = 0, 0.0
@@ -27,8 +30,11 @@ def run_hier_episode(env, L2, L1, buffer, L1_reward, k=5, SL=16,
     while not (terminated or truncated) and steps < max_steps + 5:
         if steps % k == 0:
             o_prev = win[-1].copy()
+            dwin.append(o_prev)                                 # pushing the decision frame
+
             a1 = (np.random.uniform(-1.0, 1.0, size=2).astype(np.float32)
-                  if warmup else L1.act(np.stack(win), noise=explore_noise))
+                  if warmup else L1.act(np.stack(dwin), noise=explore_noise))
+
             off_cmd = float(np.clip(a1[0], -1.0, 1.0))
             gate_cmd = 0.5*(float(a1[1]) + 1.0)
             env.set_plan(off_cmd, gate_cmd)

@@ -7,8 +7,8 @@ from tud_rl.common.configparser import ConfigFile
 from custom_modules.config_proxy import AgentConfigFacade
 from custom_modules.env_lstm_td3 import CarEnv, SECONDS_PER_EPISODE
 from custom_modules.agent_lstm_td3_dict import LSTMTD3DictAgent
-from custom_modules.evaluate import evaluate_policy
-from train_manager_lstm_td3 import kill_carla
+from custom_modules.evaluate_hier import evaluate_policy
+from scripts.Env_Hier.manager import kill_carla
 
 EVAL_SEED  = 12345
 N_EPISODES = 20

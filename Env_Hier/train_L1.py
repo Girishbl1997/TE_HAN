@@ -13,7 +13,7 @@ from custom_modules.L1_buffer import L1ReplayBuffer
 from custom_modules.L1_agent import L1TD3Agent
 from custom_modules.L1_reward import L1Reward
 from custom_modules.hier_loop import run_hier_episode
-from train_manager_lstm_td3 import kill_carla
+from scripts.Env_Hier.manager import kill_carla
 
 OBS_DIM = 11
 ACT_DIM = 2
@@ -30,10 +30,13 @@ if __name__ == "__main__":
     SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
     PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 2000
     Base = os.environ.get("PROJECT_ROOT", os.getcwd())
-    outdir = os.path.join(Base, "models", "models_L1_MLP", f"seed_{SEED}")
+    BACKBONE = os.environ.get("L1_BACKBONE", "mlp")
+    tag = "L1_Transformer" if BACKBONE == "transformer" else "L1_MLP"
+    outdir = os.path.join(Base, "models", f"models_{tag}", f"seed_{SEED}")
     os.makedirs(outdir, exist_ok=True)
-    logdir = os.path.join(Base, "logs", "logs_L1_MLP", f"seed_{SEED}")
+    logdir = os.path.join(Base, "logs", f"logs_{tag}", f"seed_{SEED}")
     os.makedirs(logdir, exist_ok=True)
+
     L2_ckpt = os.path.join(Base, "models", "models_LSTM_TD3", f"seed_{SEED}", f"final_seed{SEED}.pth")
 
     random.seed(SEED)
@@ -60,7 +63,7 @@ if __name__ == "__main__":
         p.requires_grad = False
 
     # L1 (learned)
-    L1 = L1TD3Agent(OBS_DIM, ACT_DIM, c_proxy.Agent, backbone="mlp")
+    L1 = L1TD3Agent(OBS_DIM, ACT_DIM, c_proxy.Agent, backbone=BACKBONE)
     buf = L1ReplayBuffer(OBS_DIM, ACT_DIM, max_size=200_000)
     L1_reward = L1Reward()
     writer = SummaryWriter(log_dir=os.path.join(logdir, "tb"))
@@ -81,7 +84,7 @@ if __name__ == "__main__":
             buf.load(os.path.join(outdir, "buffer.pth"))
             print(f"[resume] seed {SEED} from ep {start_ep}")
 
-    print(f"[L1-MLP] seed {SEED} | frozen L2 = final_seed{SEED}.pth | {start_ep}->{TOTAL_EP} eps")
+    print(f"{tag} seed {SEED} | frozen L2 = final_seed{SEED}.pth | {start_ep}->{TOTAL_EP} eps")
     for ep in range(start_ep, TOTAL_EP):
         warm = ep < WARMUP_EP
         ep_r, info = run_hier_episode(env, L2, L1, buf, L1_reward, k=K, SL=SL,
@@ -106,5 +109,5 @@ if __name__ == "__main__":
     th.save({"actor": L1.actor.state_dict(), "critic": L1.critic.state_dict()},
             os.path.join(outdir, f"final_seed{SEED}.pth"))
     env.close()
-    kill_carla(port=2000)
-    print(f"[L1-MLP] seed {SEED} done.")
+    kill_carla(PORT)
+    print(f"[{tag}] seed {SEED} done.")
