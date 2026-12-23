@@ -23,7 +23,7 @@ nohup.out
 **/tensorboard/
 **/tabular_*/
 
-OS/IDE
+# OS/IDE
 .DS_Store
 .vscode/
 
